@@ -3,33 +3,51 @@ To make Drupal appear as if it’s running from the root of your website, even t
 ## For Apache
 #### Edit the .htaccess file in your website’s root directory to rewrite requests to the /drupal folder:
 
-Create or open the .htaccess file in the root directory of your website.
+Create or open the .htaccess file in the root directory of your website, which should be at least one level above your "/drupal" subdirectory.
 Add the following rewrite rules:
 ```
 RewriteEngine on
+# Block direct access to the Composer root outside of web/,
+# since composer.json, composer.lock, and vendor/ live there
+# and must never be served directly.
+RewriteRule ^drupal/(?!web/) - [F,L]
 RewriteCond %{REQUEST_URI} !^/drupal/web/
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^(.*)$ /drupal/web/$1 [L]
 RewriteCond %{REQUEST_URI} ^/$
 RewriteRule ^(.*)$ /drupal/web/index.php [L]
+
 ```
-#### Edit the .htaccess file in the /drupal directory:
+#### Edit the .htaccess file in the /drupal/web directory:
 NOTE: These may vary depending on settings, but they should be in sync.  Also, upgrading versions may overwrite this file and require updating!  In particular, upgrading from v10.x to v11.x had this happen and caused seemingly unrelated errors about "Redirects to external URLs are not allowed by default, use \Drupal\Core\Routing\TrustedRedirectResponse for it."
 
 Locate the RewriteBase directive and update it to:
 ```
-RewriteBase /drupal
+RewriteBase /drupal/web
 ```
+
+> **⚠️ Note:** Upgrading Drupal core (via Composer) can overwrite
+> `/drupal/web/.htaccess` with the stock default, which resets
+> `RewriteBase` back to its commented-out state. This is a known cause
+> of the `RewriteBase` reverting after a version upgrade (for example,
+> v10.x → v11.x), and can trigger errors such as *"Redirects to
+> external URLs are not allowed by default, use
+> `\Drupal\Core\Routing\TrustedRedirectResponse` for it."* if left
+> unset or set incorrectly.
+>
+> Always re-check this file after a core upgrade. You can also
+> configure Composer's `drupal-scaffold` settings in `composer.json` to
+> skip overwriting this specific file on future updates.
+
 #### Edit the settings.php file in the /drupal/web/sites/default:
 Locate that file and add the following to it:
 ```
-$base_url = 'https://yoursite.com/drupal';
-
-if (isset($GLOBALS['request']) and
-'/drupal/web/index.php' === $GLOBALS['request']->server->get('SCRIPT_NAME')) {
-$GLOBALS['request']->server->set('SCRIPT_NAME', '/index.php');
-}
+$base_url = 'https://yoursite.com';
+$settings['trusted_host_patterns'] = [
+  '^yoursite\.com$',
+  '^www\.yoursite\.com$',
+];
 ```
 #### Clear Drupal’s Cache:
 
@@ -44,14 +62,31 @@ drush cr
 
 Add the following location blocks to direct traffic from the root to the /drupal folder:
 ```
-location / {
-    try_files $uri $uri/ /drupal/index.php?$query_string;
-}
+server {
+    listen 80;
+    server_name yoursite.com www.yoursite.com;
+    root /path/to/your/website/root;
 
-location /drupal {
-    internal;
-    alias /path/to/your/website/root/drupal;
-    try_files $uri /drupal/index.php?$query_string;
+    location / {
+        try_files $uri /drupal/web/index.php?$query_string;
+    }
+
+    location /drupal/web {
+        internal;
+        alias /path/to/your/website/root/drupal/web;
+        try_files $uri /drupal/web/index.php?$query_string;
+    }
+
+    # Block direct access to the Composer root outside web/.
+    location ~ ^/drupal/(?!web/) {
+        deny all;
+    }
+
+    location ~ \.php$ {
+        fastcgi_pass unix:/run/php/php8.3-fpm.sock;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        include fastcgi_params;
+    }
 }
 ```
 #### Restart Nginx for the changes to take effect:
