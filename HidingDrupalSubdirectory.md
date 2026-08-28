@@ -1,4 +1,4 @@
-# Concealing the Drupal Subdirectory (Composer-based install)
+# Hiding the Drupal Subdirectory (Composer-based install)
 
 To make Drupal appear as if it's running from the root of your website,
 even though it's installed in a `/drupal` subdirectory, you can use URL
