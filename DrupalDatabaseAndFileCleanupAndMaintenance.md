@@ -1,98 +1,51 @@
-# Improving Performance with Maintenance
+# Maintain a Drupal site
 
-## 1. Backup Your Database
-Before making changes, always create a backup of your database to avoid data loss:
+Start with a backup and the Drupal status report. Test updates and cleanup on a staging copy before applying them to the live site.
 
-With Drush:
-```
-drush sql-dump --result-file=backup.sql
-```
-With cPanel:
-Go to phpMyAdmin.
-Select your database, click Export, and save the file.
+## 1. Back up and test the restore
 
-## 2. Clear Caches
-Drupal generates a lot of cache data, which can inflate the database size. Clear these caches:
+Back up the database, public and private uploaded files, and the project files needed to rebuild the site, including `composer.lock`, any custom code, and settings. Store backups outside the public web directory and protect them because they can contain credentials and personal data.
 
-Via Drupal Admin:
-Go to Configuration > Performance and click Clear all caches.
-With Drush:
-```
-drush cr
-```
-## 3. Remove Old Revisions
-Content revisions can accumulate over time, especially if revisions are frequently created:
+Use your host’s backup tools, or save a database dump with Drush. The DDEV command is for a local project. The shell command is for a host where Drush is installed in the project. Run one from the Composer project root and choose a new filename for each backup.
 
-Install the Revision Delete module:
-Install via Composer:
-```
-composer require drupal/revision_delete
-```
-Enable the module:
-```
-drush en revision_delete -y
-```
-Use its interface under Configuration > Development > Delete revisions to remove unnecessary revisions.
-## 4. Delete Orphaned Data
-### A. Unused Files
-Navigate to Content > Files and delete files not used in any content.
-### B. Database Tables
-Some modules leave behind tables when uninstalled. Identify and drop unnecessary tables in phpMyAdmin or via SQL commands. Be cautious and only remove tables you are certain are not needed.
+```bash
+# Local DDEV project
+ddev export-db --file=../drupal-backup.sql.gz
 
-## 5. Optimize Tables
-Optimize database tables to reclaim unused space:
+# Hosted project with Drush
+./vendor/bin/drush sql:dump --result-file="$HOME/drupal-backup.sql"
+```
 
-### With phpMyAdmin:
-Select your database.
-Click Check All, then choose Optimize table from the dropdown menu.
-### With Drush: 
-Install the DB Tools module for easier optimization:
-```
-composer require drupal/db_tools
-```
-Then use the module's optimization tools.
-## 6. Remove Expired Sessions
-Drupal stores user session data, which can build up over time:
+These commands back up the database. Copy uploaded files and project files separately. Test a restore on a separate site before relying on the backup. [Drupal backup guidance](https://www.drupal.org/docs/updating-drupal/how-to-back-up-your-drupal-site) · [Drush database dump](https://www.drush.org/13.x/commands/sql_dump/)
 
-Run the following query in phpMyAdmin or with Drush:
-```
-DELETE FROM sessions WHERE timestamp < UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL 1 MONTH));
-```
-## 7. Prune Logs
-Database log tables can grow large if not managed:
+## 2. Check status and apply updates
 
-Navigate to Reports > Recent log messages > Settings and set shorter retention periods.
+Open **Reports > Status report** (`/admin/reports/status`) and check for failed cron runs and configuration issues. Check **Reports > Available updates** if the Update Manager module is enabled.
 
-Manually delete older entries from the watchdog table:
-```
-DELETE FROM watchdog WHERE timestamp < UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL 6 MONTH));
-```
-## 8. Use Database Maintenance Tools
-### A. Adminer or phpMyAdmin:
-Use these tools to:
-Check for and repair broken tables.
-Identify large tables for cleanup.
-### B. Drush Maintenance Commands:
-Run Drush maintenance commands like:
-```
-drush sql:optimize
-```
-## 9. Uninstall Unused Modules
-Disable and uninstall modules you no longer use:
+For a site created with `drupal/recommended-project`, use the following sequence on staging for patch or minor core updates within the installed major version. Run the commands from the Composer project root. In DDEV, replace `composer` with `ddev composer` and `./vendor/bin/drush` with `ddev drush`.
 
-Disable the module via Extend > Uninstall.
-Drop leftover tables related to the module (if applicable).
-## 10. Review Custom Code
-Check if any custom modules or themes are generating unnecessary database entries. Optimize custom code to reduce excessive writes or logs.
+```bash
+composer update 'drupal/core-*' --with-all-dependencies
+composer audit
+./vendor/bin/drush updatedb
+./vendor/bin/drush cache:rebuild
+```
 
-## 11. Audit and Monitor
-Use the Devel module to monitor database queries and identify slow or redundant ones:
-```
-composer require drupal/devel
-```
-Use DB Tuner to identify inefficient database configurations.
-## 12. Schedule Regular Maintenance
-Set up a cron job to:
-Clear old sessions.
-Remove outdated logs.
-Optimize tables regularly.
+Review the updated packages and any audit findings. Check the status report, login, content editing, and a representative public page. When deploying, use the tested `composer.lock` so production installs the same package versions. Read the release notes and follow Drupal’s update guide for production deployment or a major-version upgrade. [Update Drupal core with Composer](https://www.drupal.org/docs/updating-drupal/updating-drupal-core-via-composer)
+
+## 3. Keep cron running and review logs
+
+**Cron** is Drupal’s recurring maintenance process. Check when it last ran under **Configuration > System > Cron** (`/admin/config/system/cron`). Use the host’s scheduler or Drupal’s Automated Cron module as appropriate for your site. [Drupal cron guide](https://www.drupal.org/docs/administering-a-drupal-site/cron-automated-tasks/cron-automated-tasks-overview)
+
+If Database Logging is enabled, review **Reports > Recent log messages**. Set **Database log messages to keep** under **Configuration > Development > Logging and errors**. Drupal applies the retention setting during cron. Fix repeated errors at the source so they stop generating new entries. [Database Logging guide](https://www.drupal.org/docs/8/core/modules/dblog/overview)
+
+## 4. Review storage before deleting anything
+
+- **Content revisions** preserve earlier versions of content. Check editorial and retention needs before removing them. If you need bulk cleanup, test a compatible release of [Node Revision Delete](https://www.drupal.org/project/node_revision_delete) on a copy.
+- **Uploaded files** may be referenced by media, formatted text, or custom code. Review references in **Content > Files** and **Content > Media** where available. Use Drupal’s interface or a site-specific workflow to remove confirmed unused items.
+- **Unused modules** can be uninstalled under **Extend > Uninstall**. Read the confirmation screen for data that Drupal will remove. Once the module is uninstalled, remove its Composer package if no other installed module needs it.
+- **Database growth** calls for diagnosis first. If a table keeps growing or disk use stays high after cleanup, ask your host to identify the cause and confirm whether database-level maintenance is appropriate.
+
+## 5. Rebuild caches when troubleshooting
+
+If a configuration or code change fails to appear, use **Configuration > Development > Performance > Clear all caches** or run `./vendor/bin/drush cache:rebuild` from the Composer project root. Drupal regenerates caches as visitors use the site, so treat a rebuild as a troubleshooting or deployment step.

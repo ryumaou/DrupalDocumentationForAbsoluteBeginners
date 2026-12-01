@@ -1,57 +1,43 @@
-# Migrating WordPress Data with the WordPress_Migrate module
-This module leverages Drupal’s Migrate API to directly import WordPress data, such as posts, pages, categories, tags, and even user accounts. Here’s a step-by-step guide to use this approach:
+# Rehearse a WordPress migration to Drupal
 
-## Step 1: Prepare the WordPress Export File
-In WordPress, go to Tools > Export.
-Select "All content" to export everything or specific content types if you prefer.
-Download the export file (usually named wordpress.xml).
+WordPress Migrate reads WordPress eXtended RSS (WXR), the XML file created by WordPress’s export tool. Use a disposable [Drupal 11 DDEV site](SettingUpDDEVTestEnvironment.md) for your first run. The module’s Drupal 11 release was 8.x-3.0-alpha9 as of December 1, 2026. The project had no supported stable release and documented Drush 13 support. [WordPress Migrate releases](https://www.drupal.org/project/wordpress_migrate)
 
-## Step 2: Install Required Modules
-Install the Migrate modules (Migrate, Migrate Plus, Migrate Tools) in Drupal. You can do this with Composer:
-```
-composer require drupal/migrate_plus drupal/migrate_tools
-```
-Install WordPress Migrate module:
-```
-composer require drupal/wordpress_migrate
-```
-Enable the modules:
-Go to Extend in the Drupal admin UI and enable Migrate, Migrate Plus, Migrate Tools, and WordPress Migrate.
+## 1. Export from WordPress
 
-## Step 3: Configure the Migration
-The WordPress Migrate module has pre-configured migration templates that map WordPress data to Drupal structures.
-In Drupal, go to Structure > Migrations
-Click the "+Add Import From WordPress" button and you will be prompted to browse for your exported XML file and input the base URL from the WordPress blog from which you exported your data.  Then, click Next.
-You will be prompted to select several items to import and how to map them to the new Drupal installation.  
-If you don't have a custom content block for Blog or something similar, just use the predefined Article block.  Also, some versions may have issues importing WordPress tags and categories, so be aware of that.
+1. In the WordPress dashboard, open **Tools > Export** and choose **All content**.
+2. Download the XML file and keep it somewhere private. Take a separate backup of the WordPress site.
+3. Keep the source uploads reachable from Drupal during the import. The XML contains attachment references, and Drupal needs to fetch the actual files.
 
-## Step 4:  Run the Migration:
-Use Drush (Drupal’s command-line interface) to execute the migration. Open a terminal and run the following commands:
-```
-drush migrate:status
-```
-This lists all available migrations. Look for migrations prefixed with "WordPress" (e.g., wordpress_posts, wordpress_comments).
-Import the Content:
-You can look at your migrations again and click the Execute tab to exectue the import, or use drush below.
+## 2. Install the import tools
 
-Run the following command to import all WordPress data at once:
-```
-drush migrate:import --all
-```
-Alternatively, run specific migrations (e.g., just posts or users) by referencing the migration ID:
-```
-drush migrate:import wordpress_posts
-drush migrate:import wordpress_users
-```
-## Step 5: Review and Verify the Imported Content
-Go to Content > Content in your Drupal admin panel to review your imported posts.
-Users can be reviewed under People.
-Tags and Categories should appear as Taxonomy terms.
-## Step 6: Map Custom Fields (Optional)
-If you have custom fields in WordPress, you may need to extend the migration configuration files located in modules/contrib/wordpress_migrate/config/install/. This can require custom development if you have complex data structures.
+Run these commands from the Drupal project directory in Ubuntu. Composer installs the migration module, its tools, and their dependencies. The `@alpha` flag applies to this package only.
 
-#### Note:
-After the import is completed, you may want to refresh the cache to make sure that all your newly import content is showing correctly.  To do that, run this command in a terminal session:
+```bash
+ddev composer require 'drupal/wordpress_migrate:^3.0@alpha' drupal/migrate_tools drupal/pathauto
+ddev drush pm:install wordpress_migrate wordpress_migrate_ui
 ```
-drush cr
+
+Take a backup of the Drupal test site before importing. It gives you a clean starting point for another attempt. [Backup steps](DrupalDatabaseAndFileCleanupAndMaintenance.md#1-back-up-and-test-the-restore)
+
+## 3. Map WordPress content to Drupal
+
+1. In Drupal, open **Structure > Migrations** (`/admin/structure/migrate`) and select **Add import from WordPress**.
+2. Upload the XML export and enter the source WordPress site’s base URL.
+3. Choose which Drupal content types and fields should receive the data. A **content type** defines the fields for a piece of content. On a Standard installation, **Article** is a starting point for posts and **Basic page** for pages. Select the destination vocabularies, which are sets of terms, for categories and tags where available.
+4. Review the generated migrations and note their names and IDs. [WordPress Migrate walkthrough](https://www.drupal.org/docs/extending-drupal/contributed-modules/contributed-module-documentation/wordpress-migrate/how-to-generate-wordpress-content-and-import-into-drupal)
+
+## 4. Import and review
+
+Use the **Execute** action for the generated migrations, following their dependency order. You can also list migrations and run a specific one with Drush. Replace `YOUR_MIGRATION_ID` with an ID from the list. The dependency option can also run migrations that the selected migration requires.
+
+```bash
+ddev drush migrate:status
+ddev drush migrate:import YOUR_MIGRATION_ID --execute-dependencies
+ddev drush migrate:messages YOUR_MIGRATION_ID
 ```
+
+- In **Content**, compare sample posts and pages with WordPress. Open images and attachments, and check internal links and formatting.
+- In **People** and **Structure > Taxonomy**, review imported authors and terms. Check publication status, dates, and comments if you imported them.
+- Review custom fields, plugin-generated content, and shortcodes individually. Plan how to handle missing fields and old URLs before launch.
+
+If you need to retry with different mappings, restore your backup or start from a fresh test site. Keep notes on the mappings and fixes that worked so you can repeat them for the final import. [Drush migration command reference](https://www.drush.org/13.x/commands/migrate_import/)

@@ -1,138 +1,77 @@
-Installing Drupal into an existing website and running it from its own subdirectory (/drupal) can be done smoothly using Composer. Since you have shell access and Composer installed, follow these steps:
-#### Note: For some webhosts that have PHP restrictions, you may need to change the PHP version to "8.3 'native' " to get the installer to work via composer.
+# Add Drupal at a URL such as /drupal/
 
-## Step 1: Navigate to Your Website’s Root Directory
-Open a terminal or SSH into your server.
-Navigate to the root directory of your website (where the main site files are stored).
+Use this layout when an existing site stays at `https://example.com/` and Drupal lives at `https://example.com/drupal/`. If Drupal will serve the whole domain, follow the [domain-root guide](HidingDrupalSubdirectory.md).
+
+## 1. Check your hosting
+
+You need shell access, compatible PHP and database versions, and HTTPS. Composer can be installed in your hosting account in the next step. Ask your host whether it can map the public URL path `/drupal/` to the `web/` directory of a Drupal project stored outside the existing site's public files. On Apache, ask for an `Alias` for `/drupal/` and a matching `<Directory>` configuration that allows Drupal’s `.htaccess` rules. For Nginx, ask the administrator to configure Drupal routing, PHP handling, and access controls for that URL prefix.
+
+If the host cannot provide a path mapping, ask whether a subdomain can use Drupal’s `web/` directory as its document root. See the [version requirements](README.md#versions-covered) and [Drupal web server requirements](https://www.drupal.org/docs/getting-started/system-requirements/web-server-requirements). [Apache Alias directive](https://httpd.apache.org/docs/2.4/mod/mod_alias.html#alias)
+
+## 2. Install Composer if your host does not provide it
+
+Run these commands on the hosting server over SSH or in your hosting panel’s terminal.
+
+```bash
+php --version
+composer --version
 ```
-cd /path/to/your/website/root
+
+If Composer reports a version that meets the [Drupal requirements](README.md#versions-covered), continue to the next step. If the command is missing, you can install Composer in your own account without administrator access. If `php` reports an older version than your Drupal release needs, ask your host for the command or full path to a compatible PHP executable. Use that executable in place of `php` throughout these steps.
+
+Create a directory for Composer outside your public web directory and switch to it.
+
+```bash
+mkdir -p "$HOME/.local/bin"
+cd "$HOME/.local/bin"
 ```
-## Step 2: Create the Drupal Directory and Navigate into It
-Inside your website’s root, create the drupal subdirectory:
+
+Open the official [Composer download page](https://getcomposer.org/download/) and run the first two commands in its installer instructions. They download `composer-setup.php` and verify its SHA-384 checksum. Continue only if the verification prints `Installer verified`. Use the commands from the download page each time because the checksum changes when Composer updates the installer.
+
+Install the verified file and remove the installer after a successful install.
+
+```bash
+php composer-setup.php --install-dir="$HOME/.local/bin" --filename=composer && rm composer-setup.php
+php "$HOME/.local/bin/composer" --version
 ```
-mkdir drupal
+
+To use the shorter `composer` command in this session, add the directory to your shell’s search path and check the result. Repeat the export after reconnecting, or add it to the startup file for your shell.
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+composer --version
+```
+
+If you need a host-specific PHP executable, use it with the full Composer path for the rest of the guide. For example, replace `composer create-project …` with `/path/to/php "$HOME/.local/bin/composer" create-project …` and keep the original arguments.
+
+If your plan offers no shell access or blocks the installer’s outgoing HTTPS connection, ask your hosting provider which deployment methods it supports. [Composer installation documentation](https://getcomposer.org/doc/00-intro.md#installation-linux-unix-macos)
+
+## 3. Download Drupal outside the public directory
+
+This example assumes `~/public_html` serves the existing site. Run these commands on the server. Replace the project location if your host uses a different layout.
+
+```bash
+cd ~
+composer create-project 'drupal/recommended-project:^11' drupal
 cd drupal
 ```
-## Step 3: Install Drupal Using Composer
-Run the following Composer command to install the Drupal core files in the drupal directory:
-```
-composer create-project drupal/recommended-project .
-```
-The . at the end ensures that the files are installed directly into the drupal folder rather than creating an extra subdirectory.
-Composer will set up Drupal along with its dependencies. When it finishes, you’ll see the full Drupal installation in the drupal directory.
-Note that at the time this document was created, Drupal v11 was available but not quite ready for "prime time".  To force composer to install the latest subrev of Drupal v10, use the following command:
-```
-composer create-project drupal/recommended-project:^11 .
-```
-## Step 4: Set Up Your Web Server to Recognize the /drupal Directory
-If you want your main website at example.com to access Drupal at example.com/drupal:
-#### Apache: 
-Add a .htaccess file in the drupal directory if it’s not already there (it should come with the installation). Apache will then recognize the directory correctly.
 
-#### Nginx: 
-In your Nginx configuration, add a location block for /drupal if needed.
+The project root is `~/drupal`, which contains `composer.json` and `vendor/`. Ask your host to map public requests for `/drupal/` to the absolute path of `~/drupal/web`. The site at `/` continues to use its existing document root. [Drupal Composer project templates](https://www.drupal.org/docs/develop/using-composer/starting-a-site-using-drupal-composer-project-templates)
 
-## Step 5: Set Up the Database
-Log in to your database management tool (e.g., phpMyAdmin) or use the command line to create a new database for your Drupal installation.
+## 4. Run the web installer
 
-For example, in MySQL:
-```
-mysql -u yourusername -p
+1. In your hosting panel, create a database and a database user. Give that user access to the new database only. Record the database name, username, password, and host.
+2. Open `https://example.com/drupal/`. Choose your language and the **Standard** installation profile.
+3. Enter the database credentials, then create the site’s administrator account. If the installer reports a permissions problem, use the file ownership and permissions recommended by your host.
+4. Set the allowed hostnames in `web/sites/default/settings.php` using the [trusted host example](HidingDrupalSubdirectory.md#configure-trusted-hosts). Use hostnames without the URL path.
 
-CREATE DATABASE drupal_database;
-CREATE USER 'drupal_user'@'localhost' IDENTIFIED BY 'password';
-GRANT ALL PRIVILEGES ON drupal_database.* TO 'drupal_user'@'localhost';
-FLUSH PRIVILEGES;
-```
-Note down your database credentials (database name, username, password) for later use during the Drupal installation.
+## 5. Check the site
 
-## Step 6: Run the Drupal Installer
-Open your web browser and go to http://yourdomain.com/drupal/web.
-The Drupal installer will start and guide you through the setup process:
-Choose Language.
-Select Installation Profile (usually “Standard”).
-Configure Database: Enter the database name, username, and password you set up in Step 5.
-Complete the remaining steps, including configuring your site name, site email, and administrative account.
-## Step 7: Set Up Rewrite Rules (for Pretty URLs)
-Drupal requires URL rewrites to enable clean URLs. Here’s how to do it:
+Open the existing homepage and the Drupal homepage. In Drupal, open an internal page and save a test page. Confirm Drupal’s links, uploaded images, and redirects stay under `/drupal/`. Check **Reports > Status report** for setup issues. If routes return 404 or lose the prefix, ask the host to check the path mapping and PHP configuration.
 
-Apache: In the Drupal .htaccess file, make sure the RewriteBase directive points to the /drupal subdirectory. Find and uncomment (or add) the following line:
-```
-RewriteBase /drupal
-```
-Nginx: Add a location block in your Nginx config:
-```
-location /drupal {
-    try_files $uri /drupal/index.php?$query_string;
-}
-```
-## Step 8: Test Your Installation
-Visit http://yourdomain.com/drupal to see your Drupal site up and running.
-Log in using the admin credentials you set up and start configuring your Drupal site.
-And that's it! You should now have Drupal running in a subdirectory called /drupal within your existing website. 
+Drush is optional. To install it for the project and check the site, run these commands from `~/drupal`.
 
-## Step 9: Redirect access from document root
-#### For Apache
-In the Drupal .htaccess file, add the following to redirect queries from http://yourdomain.com/drupal to http://yourdomain.com/drupal/web, where the actual documents live:
-```
-RewriteRule ^$ /drupal/web/ [L,R=301]
-```
-#### For Nginx
-Open the Nginx Configuration file for your site (usually located in /etc/nginx/sites-available/your-site).
-
-Modify the root directive to point to the web directory:
-```
-root /path/to/your/website/root/drupal/web;
-```
-Restart Nginx to apply the changes:
-```
-sudo systemctl restart nginx
-```
-## Step 10: Install Drush via Composer
-While considered optional, it is highly recommended that you install and use Drush to manage your Drupal installation.
-Open a terminal in your Drupal project root (where your composer.json file is located).
-Run this command to install Drush:
-```
-composer require drush/drush
-```
-Once installed, Drush can be run from the vendor/bin directory:
-```
-vendor/bin/drush status
-```
-## Step 11: Confirm Drush Installation
-To confirm Drush is accessible, you can run:
-```
-vendor/bin/drush --version
-```
-## Step 12: Add Drush to PATH
-To permanently add the location of Drush to the path.
-#### A. Find the Correct File
-The file to edit depends on your shell:
-
-Bash: ~/.bashrc or ~/.bash_profile
-Zsh: ~/.zshrc
-Other shells: Check your shell's documentation.
-#### B. Edit the File
-Open the file in a text editor, e.g.:
-```
-nano ~/.bashrc
-```
-Add the following line at the end:
-```
-export PATH="/home/accountname/public_html/drupal/vendor/bin:$PATH"
-```
-Save and exit the editor (e.g., in Nano: Ctrl+O, Enter, then Ctrl+X).
-
-#### C. Apply the Changes
-Reload the configuration file:
-```
-source ~/.bashrc
-```
-or, if you're editing ~/.bash_profile:
-```
-source ~/.bash_profile
-```
-Verify the change:
-```
-echo $PATH
+```bash
+composer require 'drush/drush:^13'
+./vendor/bin/drush --uri=https://example.com/drupal/ status
 ```
