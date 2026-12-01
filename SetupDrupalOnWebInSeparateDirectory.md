@@ -26,7 +26,14 @@ mkdir -p "$HOME/.local/bin"
 cd "$HOME/.local/bin"
 ```
 
-Open the official [Composer download page](https://getcomposer.org/download/) and run the first two commands in its installer instructions. They download `composer-setup.php` and verify its SHA-384 checksum. Continue only if the verification prints `Installer verified`. Use the commands from the download page each time because the checksum changes when Composer updates the installer.
+Run these two commands to download the installer and verify its SHA-384 checksum.
+
+```bash
+php -r "copy('https://getcomposer.org/installer', 'composer-setup.php');"
+php -r "if (hash_file('sha384', 'composer-setup.php') === 'c8c37e2f8c0204c6b378c28a7894181507c6fd0d4b2d84eea3afa2c0d53b5da2443a7b202cc6134ae01e73d1a32b93a4') { echo 'Installer verified'.PHP_EOL; } else { echo 'Installer corrupt'.PHP_EOL; unlink('composer-setup.php'); exit(1); }"
+```
+
+Continue only if the verification prints `Installer verified`. Composer changes the checksum when it updates the installer. If verification fails, get the current commands and retry. [Official Composer download page](https://getcomposer.org/download/)
 
 Install the verified file and remove the installer after a successful install.
 

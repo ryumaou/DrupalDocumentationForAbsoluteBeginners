@@ -14,9 +14,92 @@ Keep `composer.json`, `composer.lock`, and `vendor/` one level above the documen
 
 Ask hosting support whether they can change the primary domain’s document root. If the primary domain is fixed, a subdomain pointing directly to `web/` is another option.
 
-Some existing Apache installations use an outer `.htaccess` file to rewrite requests into `web/`. Drupal’s shared-hosting documentation describes a version-specific workaround for Drupal 11.4 when redirects fail. Its installer and maintenance limitations make a staging test important. Ask your host to confirm that the project files outside `web/` are protected. [Drupal’s shared-hosting guide](https://www.drupal.org/docs/getting-started/system-requirements/relocated-web-root-on-shared-hosting) · [Drupal issue #2612160](https://www.drupal.org/project/drupal/issues/2612160)
+### Apache workaround for a fixed document root
 
-If you already depend on a custom `RewriteBase` or a `SCRIPT_NAME` adjustment in `web/autoload_runtime.php`, record the changes in your deployment notes. Composer updates can replace web directory files. After each update, compare your changes with the new files and run the checks below. [Drupal Composer Scaffold](https://www.drupal.org/docs/develop/using-composer/using-drupals-composer-scaffold)
+This example assumes that Apache serves `~/public_html` and Drupal lives in `~/public_html/drupal/web`. The public URL is `https://www.example.com/`. Test on staging first and keep copies of the three files you edit outside the public directory.
+
+The request-path adjustment below is a workaround for Drupal 11.4.x. The exact edits can depend on your host’s Apache and PHP configuration, and later Drupal releases may change or remove the need for them. Drupal’s shared-hosting guide also notes limitations during installation and emergency rebuilds. [Drupal’s shared-hosting guide](https://www.drupal.org/docs/getting-started/system-requirements/relocated-web-root-on-shared-hosting) · [Drupal issue #2612160](https://www.drupal.org/project/drupal/issues/2612160)
+
+#### 1. Edit the outer `.htaccess`
+
+Open `~/public_html/.htaccess`, creating it if needed.
+
+```bash
+nano "$HOME/public_html/.htaccess"
+```
+
+Add these rules before any existing catch-all rewrite rules. Keep unrelated host directives. Replace `example.com` and `www.example.com` with your own hostnames. The first redirect assumes HTTPS is already configured for the preferred hostname. Use a temporary redirect while testing.
+
+```apache
+RewriteEngine On
+
+# Send the bare hostname to the preferred HTTPS hostname.
+RewriteCond %{HTTP_HOST} ^example\.com$ [NC]
+RewriteRule ^ https://www.example.com%{REQUEST_URI} [R=302,L]
+
+# Keep the Composer project files outside web/ inaccessible.
+RewriteRule ^drupal(?:$|/(?!web(?:/|$))) - [F,L,NC]
+
+# Serve the homepage and route other requests into Drupal's web directory.
+RewriteRule ^$ drupal/web/index.php [L]
+RewriteCond %{REQUEST_URI} !^/drupal/web(?:/|$)
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.+)$ drupal/web/$1 [L]
+```
+
+The final rule leaves existing files and directories in `public_html` available. Once the preferred-host redirect works, change `R=302` to `R=301` if it should be permanent.
+
+#### 2. Edit Drupal’s `.htaccess`
+
+Open the `.htaccess` file Composer installed inside Drupal’s `web/` directory.
+
+```bash
+nano "$HOME/public_html/drupal/web/.htaccess"
+```
+
+Find the commented `RewriteBase` examples in the `mod_rewrite` section. Add or update the active directive so it matches the internal URL path. Keep the rest of Drupal’s rules and leave only one active `RewriteBase` in that section.
+
+```apache
+RewriteBase /drupal/web
+```
+
+#### 3. Adjust the script path in `autoload_runtime.php`
+
+Open the Drupal runtime file.
+
+```bash
+nano "$HOME/public_html/drupal/web/autoload_runtime.php"
+```
+
+Find `use Drupal\Core\Runtime\DrupalRuntime;` and add the following block immediately after it. Keep the existing runtime setup and final `return require` below this block.
+
+```php
+$internal_webroot = '/drupal/web';
+$script_name = $_SERVER['SCRIPT_NAME'] ?? '';
+
+if (str_starts_with($script_name, $internal_webroot . '/')) {
+  $_SERVER['SCRIPT_NAME'] = substr($script_name, strlen($internal_webroot));
+}
+```
+
+This changes the script path Drupal sees from `/drupal/web/index.php` to `/index.php` before it works out the public base path. That can fix the external-redirect error when saving content or configuration.
+
+If your internal path differs, update the paths in both `.htaccess` files and the prefix in the PHP block to match. If the runtime file or the `use` line has changed, check the guidance for your Drupal version before applying the edit.
+
+#### 4. Check the edits after updates
+
+Check the PHP syntax and rebuild Drupal’s cache from the Composer project root. If Drush is unavailable, clear caches from **Configuration > Development > Performance** after the syntax check.
+
+```bash
+cd "$HOME/public_html/drupal"
+php -l web/autoload_runtime.php
+./vendor/bin/drush --uri=https://www.example.com cache:rebuild
+```
+
+Run the public-site checks below. For this layout, also confirm that `/drupal/composer.json`, `/drupal/composer.lock`, and `/drupal/vendor/` return a refusal such as HTTP 403 or 404. Check that Drupal-generated links and redirects omit `/drupal/web`.
+
+Composer updates can replace `web/.htaccess` and `web/autoload_runtime.php`. After each core update, check whether the installed version still needs the workaround. If it does, reapply the specific edits to the new files as needed and run the checks again. [Drupal Composer Scaffold](https://www.drupal.org/docs/develop/using-composer/using-drupals-composer-scaffold)
 
 ## Configure trusted hosts
 
